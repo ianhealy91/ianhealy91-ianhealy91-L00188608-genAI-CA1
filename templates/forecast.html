@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Errigal forecast</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body class="forecast">
+
+{% if error %}
+  <h2>Ah no…</h2>
+  <p>
+    We couldn’t reach Met Éireann just now.
+    Might be best to check yourself before heading out.
+  </p>
+{% else %}
+  <h2>{{ verdict }}</h2>
+
+  {% if verdict == "Poor idea" %}
+    <p>It’d be a tough auld day up there. Windy, wet, or bitter — Errigal will wait.</p>
+  {% elif verdict == "OK idea" %}
+    <p>Grand enough if you’re prepared. Mind yourself and keep an eye on the sky.</p>
+  {% else %}
+    <p>Cracking day for it. Clear head, good boots, and off you go!</p>
+  {% endif %}
+
+  <h3>What we’re seeing:</h3>
+  <ul>
+    <li>Wind: {{ weather.wind_speed }} km/h</li>
+    <li>Gusts: {{ weather.wind_gust }} km/h</li>
+    <li>Temperature: {{ weather.temperature }} °C</li>
+    <li>Rain (next hour): {{ weather.precipitation }} mm</li>
+  </ul>
+
+  <details>
+    <summary>Show raw forecast data</summary>
+    <pre>{{ raw | tojson(indent=2) }}</pre>
+  </details>
+{% endif %}
+
+<p>
+  <a href="{{ met_link }}" target="_blank">
+    View full Met Éireann forecast →
+  </a>
+</p>
+
+<a class="button" href="/">Back home</a>
+
+</body>
+</html>
