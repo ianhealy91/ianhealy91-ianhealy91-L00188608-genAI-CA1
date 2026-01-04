@@ -1,7 +1,35 @@
 from flask import Flask, render_template
 import requests
+import logging
+
+from flask_caching import Cache
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+
+from weather import (
+    require,
+    ms_to_kmh,
+    estimate_gust,
+    wind_chill,
+    classify_conditions,
+    select_closest_timeseries,
+    MissingData,
+)
+
+logging.basicConfig(level=logging.INFO)
 
 app = Flask(__name__)
+
+cache = Cache(app, config={
+    "CACHE_TYPE": "SimpleCache",
+    "CACHE_DEFAULT_TIMEOUT": 600,
+})
+
+limiter = Limiter(
+    get_remote_address,
+    app=app,
+    default_limits=["30 per minute"]
+)
 
 MET_API_URL = (
     "https://api.met.no/weatherapi/locationforecast/2.0/compact"
@@ -11,106 +39,112 @@ MET_API_URL = (
 MET_LINK = "https://www.met.ie/weather-forecast/errigal-donegal"
 
 
-def classify_conditions(data):
-    scores = []
-
-    # Wind speed
-    if data["wind_speed"] > 45:
-        scores.append("poor")
-    elif data["wind_speed"] >= 20:
-        scores.append("ok")
-    else:
-        scores.append("great")
-
-    # Wind gusts
-    if data["wind_gust"] > 65:
-        scores.append("poor")
-    elif data["wind_gust"] >= 35:
-        scores.append("ok")
-    else:
-        scores.append("great")
-
-    # Temperature
-    if data["temperature"] < 5:
-        scores.append("poor")
-    elif data["temperature"] <= 10:
-        scores.append("ok")
-    else:
-        scores.append("great")
-
-    # Precipitation
-    if data["precipitation"] > 2:
-        scores.append("poor")
-    elif data["precipitation"] >= 0.5:
-        scores.append("ok")
-    else:
-        scores.append("great")
-
-    if "poor" in scores:
-        return "Poor idea"
-    elif "ok" in scores:
-        return "OK idea"
-    return "Great idea"
-
-
 @app.route("/")
 def index():
     return render_template("index.html")
 
 
 @app.route("/forecast")
+@limiter.limit("10 per minute")
 def forecast():
     try:
+        app.logger.info("Requesting forecast from api.met.no")
+
         headers = {
-            "User-Agent": "ErrigalHikingApp/1.0 (contact: local-dev)"
+            "User-Agent": "ErrigalHikingApp/1.0 (contact: ian@example.com)",
+            "Accept": "application/json",
         }
 
-        response = requests.get(
-            MET_API_URL,
-            headers=headers,
-            timeout=5
-        )
-        response.raise_for_status()
-        data = response.json()
+        r = requests.get(MET_API_URL, headers=headers, timeout=5)
+        r.raise_for_status()
+        payload = r.json()
 
-        ts = data["properties"]["timeseries"][0]
+        # Store raw payload for inspection
+        cache.set("last_raw_payload", payload, timeout=600)
+
+        ts, now_local = select_closest_timeseries(
+            payload["properties"]["timeseries"]
+        )
+
         details = ts["data"]["instant"]["details"]
 
-        precipitation = 0
+        wind_ms = require(details, "wind_speed", "Wind speed")
+        temp = require(details, "air_temperature", "Temperature")
+
+        wind = ms_to_kmh(wind_ms)
+
+        gust_ms = details.get("wind_speed_of_gust")
+        if gust_ms is not None:
+            gust = ms_to_kmh(gust_ms)
+            gust_note = None
+        else:
+            gust = estimate_gust(wind)
+            gust_note = "Estimated (gust data unavailable)"
+
+        precip = None
         if "next_1_hours" in ts["data"]:
-            precipitation = ts["data"]["next_1_hours"]["details"].get(
-                "precipitation_amount", 0
+            precip = ts["data"]["next_1_hours"]["details"].get(
+                "precipitation_amount"
             )
         elif "next_6_hours" in ts["data"]:
-            precipitation = ts["data"]["next_6_hours"]["details"].get(
-                "precipitation_amount", 0
+            precip = ts["data"]["next_6_hours"]["details"].get(
+                "precipitation_amount"
             )
 
+        if precip is None:
+            raise MissingData("Precipitation data unavailable")
+
+        wc = wind_chill(temp, wind)
+
         weather = {
-            "wind_speed": details.get("wind_speed", 0),
-            "wind_gust": details.get("wind_speed_of_gust", 0),
-            "temperature": details.get("air_temperature", 0),
-            "precipitation": precipitation,
+            "wind_speed": wind,
+            "wind_gust": gust,
+            "gust_note": gust_note,
+            "temperature": temp,
+            "wind_chill": wc,
+            "precipitation": precip,
+            "local_time": now_local.strftime("%d %b %Y, %H:%M"),
         }
 
         verdict = classify_conditions(weather)
 
-        return render_template(
+        response = render_template(
             "forecast.html",
             verdict=verdict,
             weather=weather,
-            raw=data,
             met_link=MET_LINK,
         )
 
-    except Exception as e:
-        print("Forecast error:", e)
+        cache.set("last_good_forecast", response, timeout=600)
+        return response
+
+    except MissingData as e:
         return render_template(
             "forecast.html",
-            error=True,
+            error=str(e),
             met_link=MET_LINK,
         )
+
+    except Exception:
+        app.logger.error("Forecast fetch failed", exc_info=True)
+        cached = cache.get("last_good_forecast")
+        if cached:
+            return cached
+
+        return render_template(
+            "forecast.html",
+            error="We couldn’t get the latest data from Met Norway just now. Best to check conditions yourself before heading up.",
+            met_link=MET_LINK,
+        )
+
+
+@app.route("/raw")
+def raw():
+    payload = cache.get("last_raw_payload")
+    if not payload:
+        return "No raw forecast data available.", 404
+    return render_template("raw.html", payload=payload)
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run()

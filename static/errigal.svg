@@ -1,0 +1,12 @@
+<svg viewBox="0 0 800 300" xmlns="http://www.w3.org/2000/svg">
+  <path
+    d="M50 250
+       L200 120
+       L300 150
+       L400 80
+       L520 160
+       L650 130
+       L750 250
+       Z"
+    fill="currentColor"/>
+</svg>

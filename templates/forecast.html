@@ -1,41 +1,60 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="UTF-8">
   <title>Errigal forecast</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="forecast">
 
 {% if error %}
-  <h2>Ah no…</h2>
-  <p>
-    We couldn’t reach Met Éireann just now.
-    Might be best to check yourself before heading out.
-  </p>
+  <h2>Better hold off</h2>
+  <p>{{ error }}</p>
 {% else %}
+
+  <div class="mountain {{ verdict|lower|replace(' ', '-') }}">
+    <img src="/static/errigal.svg" alt="Errigal silhouette">
+  </div>
+
   <h2>{{ verdict }}</h2>
 
-  {% if verdict == "Poor idea" %}
-    <p>It’d be a tough auld day up there. Windy, wet, or bitter — Errigal will wait.</p>
-  {% elif verdict == "OK idea" %}
-    <p>Grand enough if you’re prepared. Mind yourself and keep an eye on the sky.</p>
-  {% else %}
-    <p>Cracking day for it. Clear head, good boots, and off you go!</p>
-  {% endif %}
+  <table class="weather-table">
+    <tr>
+      <td>Wind speed</td>
+      <td>{{ weather.wind_speed }} km/h</td>
+    </tr>
+    <tr>
+      <td>Wind gusts</td>
+      <td>
+        {{ weather.wind_gust }} km/h
+        {% if weather.gust_note %}
+          <br>
+          <small>{{ weather.gust_note }}</small>
+        {% endif %}
+      </td>
+    </tr>
+    <tr>
+      <td>Air temperature</td>
+      <td>{{ weather.temperature }} °C</td>
+    </tr>
+    <tr>
+      <td>Feels like (wind chill)</td>
+      <td>{{ weather.wind_chill }} °C</td>
+    </tr>
+    <tr>
+      <td>Rain (next hour)</td>
+      <td>{{ weather.precipitation }} mm</td>
+    </tr>
+  </table>
 
-  <h3>What we’re seeing:</h3>
-  <ul>
-    <li>Wind: {{ weather.wind_speed }} km/h</li>
-    <li>Gusts: {{ weather.wind_gust }} km/h</li>
-    <li>Temperature: {{ weather.temperature }} °C</li>
-    <li>Rain (next hour): {{ weather.precipitation }} mm</li>
-  </ul>
+  <p class="timestamp">
+    Based on the latest forecast as of {{ weather.local_time }} (Donegal time)
+  </p>
 
-  <details>
-    <summary>Show raw forecast data</summary>
-    <pre>{{ raw | tojson(indent=2) }}</pre>
-  </details>
+  <p>
+    <a href="/raw">View raw forecast data</a>
+  </p>
+
 {% endif %}
 
 <p>
@@ -44,7 +63,7 @@
   </a>
 </p>
 
-<a class="button" href="/">Back home</a>
+<a class="button" href="/">Back</a>
 
 </body>
 </html>
