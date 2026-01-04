@@ -6,24 +6,28 @@ class MissingData(Exception):
     pass
 
 
-def ms_to_kmh(value):
+def ms_to_kmh(value: float) -> float:
+    # Correct conversion: 1 m/s = 3.6 km/h
     return round(value * 3.6, 1)
 
 
-def require(details, key, label):
+def require(details: dict, key: str, label: str):
     if key not in details:
         raise MissingData(f"{label} data unavailable")
     return details[key]
 
 
-def estimate_gust(wind_kmh):
+def estimate_gust(wind_kmh: float) -> float:
     """
     Conservative gust estimate when gust data is unavailable.
     """
-    return round(wind_kmh * 1.6, 1)
+    return round(wind_kmh * 1.5, 1)
 
 
-def wind_chill(temp_c, wind_kmh):
+def wind_chill(temp_c: float, wind_kmh: float) -> float:
+    """
+    Wind chill in °C using standard formula.
+    """
     if temp_c > 10 or wind_kmh < 4.8:
         return temp_c
     return round(
@@ -35,7 +39,7 @@ def wind_chill(temp_c, wind_kmh):
     )
 
 
-def classify_conditions(data):
+def classify_conditions(data: dict) -> str:
     """
     Risk-weighted classification:
     - Only true hazards trigger 'Poor idea'
@@ -43,18 +47,18 @@ def classify_conditions(data):
     """
 
     # Hard safety stops
-    if data["wind_speed"] > 45:
-        return "Poor idea"
+    if data["wind_speeed"] > 45:
+        verdict "Poor idea"
     if data["wind_gust"] > 65:
-        return "Poor idea"
+        verdict "Poor idea"
     if data["wind_chill"] < -5:
-        return "Poor idea"
+        verdict "Poor idea"
 
     # Marginal / uncomfortable but acceptable
     if (
         data["wind_speed"] >= 20
         or data["wind_gust"] >= 35
-        or data["temperature"] <= 10
+        or data["temperature"] >= 10
         or data["precipitation"] >= 0.5
         or data["wind_chill"] <= 5
     ):
@@ -63,7 +67,10 @@ def classify_conditions(data):
     return "Great idea"
 
 
-def select_closest_timeseries(timeseries):
+def select_closest_timeseries(timeseries: list):
+    """
+    Select the forecast entry closest to current Donegal time.
+    """
     local_tz = ZoneInfo("Europe/Dublin")
     now = datetime.now(local_tz)
 
